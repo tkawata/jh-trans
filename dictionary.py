@@ -282,6 +282,21 @@ class KoreanDictionary:
                     'source': 'local_fuzzy'
                 }
         
+        # API fallback for unknown words
+        try:
+            from translator import translate_korean_word_to_japanese
+            translation, status = translate_korean_word_to_japanese(korean_word)
+            if translation and status == 'success':
+                return {
+                    'korean_word': korean_word,
+                    'meaning': translation,
+                    'definition': 'API翻訳',
+                    'example': '',
+                    'source': 'api'
+                }
+        except Exception as e:
+            print(f"API translation error for word '{korean_word}': {e}")
+        
         # Not found
         return None
     

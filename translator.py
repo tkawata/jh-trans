@@ -283,6 +283,11 @@ def translate_korean_to_japanese(korean_text: str) -> Tuple[Optional[str], str]:
     translator = get_translator()
     return translator.translate(korean_text)
 
+def translate_korean_word_to_japanese(korean_word: str) -> Tuple[Optional[str], str]:
+    """Convenience function to translate Korean word to Japanese"""
+    translator = get_translator()
+    return translator.translate(korean_word)
+
 def get_translation_status_message(status: str) -> str:
     """Get status message"""
     translator = get_translator()

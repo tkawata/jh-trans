@@ -89,7 +89,7 @@ class KoreanLearningGUI:
         self.translate_btn.pack(side=tk.LEFT, padx=2)
         
         clear_btn = ttk.Button(
-            button_frame, text="クリア", command=lambda: self.korean_text.delete("1.0", tk.END)
+            button_frame, text="クリア", command=self._clear_all
         )
         clear_btn.pack(side=tk.LEFT, padx=2)
         
@@ -138,6 +138,9 @@ class KoreanLearningGUI:
         
         # Bind right-click menu on treeview
         self.analysis_tree.bind("<Button-3>", self._on_word_right_click)
+        self.analysis_tree.bind("<Double-1>", self._on_word_double_click)  # Double-click to open Kpedia
+        self.analysis_tree.bind("<Motion>", self._on_tree_hover)  # Hover to highlight word in input text
+        self.analysis_tree.bind("<Leave>", self._on_tree_leave)  # Clear highlight when mouse leaves
     
     def _on_translate_click(self):
         """Handle translate button click"""
@@ -211,19 +214,37 @@ class KoreanLearningGUI:
             word_info = lookup_word(word)
             
             if word_info:
-                meaning = word_info.get('meaning', '')
+                definition = word_info.get('definition', '')
+                japanese = word_info.get('meaning', '')
             else:
-                meaning = '—'
+                definition = '—'
+                japanese = '—'
             
             self.analysis_tree.insert(
                 "", tk.END,
-                values=(word, pos_desc, meaning, grammar_type)
+                values=(word, pos_desc, definition, grammar_type)
             )
     
     def _clear_analysis_tree(self):
         """Clear all items from analysis tree"""
         for item in self.analysis_tree.get_children():
             self.analysis_tree.delete(item)
+    
+    def _clear_all(self):
+        """Clear all input and output areas"""
+        # Clear input text
+        self.korean_text.delete("1.0", tk.END)
+        
+        # Clear translation text
+        self.japanese_text.config(state=tk.NORMAL)
+        self.japanese_text.delete("1.0", tk.END)
+        self.japanese_text.config(state=tk.DISABLED)
+        
+        # Clear analysis tree
+        self._clear_analysis_tree()
+        
+        # Reset status
+        self.status_label.config(text="準備完了")
     
     def _on_word_right_click(self, event):
         """Handle right-click on word in analysis tree"""
@@ -253,6 +274,61 @@ class KoreanLearningGUI:
             menu.tk_popup(event.x_root, event.y_root)
         finally:
             menu.grab_release()
+    
+    def _on_word_double_click(self, event):
+        """Handle double-click on word to open Kpedia search"""
+        # Get selected item
+        item = self.analysis_tree.selection()
+        if not item:
+            return
+        
+        values = self.analysis_tree.item(item, 'values')
+        if not values:
+            return
+        
+        word = values[0]
+        
+        # URL encode the word
+        import urllib.parse
+        encoded_word = urllib.parse.quote(word)
+        url = f"https://www.kpedia.jp/s/1/{encoded_word}"
+        
+        # Open in default browser
+        import webbrowser
+        webbrowser.open(url)
+    
+    def _on_tree_hover(self, event):
+        """Handle mouse hover on treeview item to highlight word in input text"""
+        # Identify the item under the mouse
+        item = self.analysis_tree.identify_row(event.y)
+        if not item:
+            return
+        
+        values = self.analysis_tree.item(item, 'values')
+        if not values:
+            return
+        
+        word = values[0]
+        
+        # Clear previous highlights
+        self.korean_text.tag_remove("highlight", "1.0", tk.END)
+        
+        # Find and highlight the word in input text
+        start = "1.0"
+        while True:
+            start = self.korean_text.search(word, start, stopindex=tk.END)
+            if not start:
+                break
+            end = f"{start}+{len(word)}c"
+            self.korean_text.tag_add("highlight", start, end)
+            start = end
+        
+        # Configure highlight tag
+        self.korean_text.tag_config("highlight", background="yellow")
+    
+    def _on_tree_leave(self, event):
+        """Clear highlight when mouse leaves treeview"""
+        self.korean_text.tag_remove("highlight", "1.0", tk.END)
     
     def _add_to_favorites(self, word: str, pos: str, meaning: str, grammar: str):
         """Add word to favorites"""
