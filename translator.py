@@ -1,6 +1,6 @@
 """
-Translation module using Naver Papago API
-Handles Korean to Japanese translation with caching and error handling
+Translation module supporting multiple APIs
+Supports DeepL, Google Translate, Naver Papago, and mock translation
 """
 
 import requests
@@ -8,76 +8,109 @@ import json
 from typing import Optional, Tuple
 import config
 from database import get_database
-import time
 
-class NaverPapagoTranslator:
-    """Korean-to-Japanese translator using Naver Papago API"""
+# Try to import optional translation libraries
+try:
+    import deepl
+    DEEPL_AVAILABLE = True
+except ImportError:
+    DEEPL_AVAILABLE = False
+
+try:
+    from google.cloud import translate_v2 as translate
+    GOOGLE_AVAILABLE = True
+except ImportError:
+    GOOGLE_AVAILABLE = False
+
+
+class DeepLTranslator:
+    """DeepL API translator"""
     
     def __init__(self):
-        """Initialize translator with API configuration"""
+        """Initialize DeepL translator"""
+        self.api_key = config.DEEPL_API_KEY
+        self.translator = None
+        if self.api_key and DEEPL_AVAILABLE:
+            try:
+                self.translator = deepl.Translator(self.api_key)
+            except Exception as e:
+                print(f"DeepL initialization error: {e}")
+    
+    def is_configured(self) -> bool:
+        return bool(self.api_key and self.translator)
+    
+    def translate(self, korean_text: str) -> Tuple[Optional[str], str]:
+        """Translate Korean to Japanese using DeepL"""
+        if not self.is_configured():
+            return None, 'error_config'
+        
+        try:
+            result = self.translator.translate_text(
+                korean_text,
+                source_lang="KO",
+                target_lang="JA"
+            )
+            return result.text, 'success'
+        except deepl.exceptions.AuthorizationException:
+            return None, 'error_auth'
+        except deepl.exceptions.QuotaExceededException:
+            return None, 'error_quota'
+        except Exception as e:
+            print(f"DeepL translation error: {e}")
+            return None, 'error_api'
+
+
+class GoogleTranslator:
+    """Google Translate API translator"""
+    
+    def __init__(self):
+        """Initialize Google translator"""
+        self.api_key = config.GOOGLE_API_KEY
+        self.client = None
+        if self.api_key and GOOGLE_AVAILABLE:
+            try:
+                self.client = translate.Client(api_key=self.api_key)
+            except Exception as e:
+                print(f"Google Translate initialization error: {e}")
+    
+    def is_configured(self) -> bool:
+        return bool(self.api_key and self.client)
+    
+    def translate(self, korean_text: str) -> Tuple[Optional[str], str]:
+        """Translate Korean to Japanese using Google Translate"""
+        if not self.is_configured():
+            return None, 'error_config'
+        
+        try:
+            result = self.client.translate(
+                korean_text,
+                source_language='ko',
+                target_language='ja'
+            )
+            return result['translatedText'], 'success'
+        except Exception as e:
+            print(f"Google Translate error: {e}")
+            return None, 'error_api'
+
+
+class NaverPapagoTranslator:
+    """Naver Papago API translator (original)"""
+    
+    def __init__(self):
+        """Initialize Naver translator"""
         self.client_id = config.NAVER_CLIENT_ID
         self.client_secret = config.NAVER_CLIENT_SECRET
         self.api_url = config.PAPAGO_API_URL
         self.timeout = config.API_TIMEOUT
-        self.cache_enabled = config.ENABLE_TRANSLATION_CACHE
-        self.db = get_database() if self.cache_enabled else None
     
     def is_configured(self) -> bool:
-        """Check if API is properly configured"""
         return bool(self.client_id and self.client_secret)
     
     def translate(self, korean_text: str) -> Tuple[Optional[str], str]:
-        """
-        Translate Korean text to Japanese
-        
-        Args:
-            korean_text: Korean text to translate
-        
-        Returns:
-            Tuple of (translation, status_message)
-            status_message can be: 'success', 'cached', 'error_api', 'error_config', 'error_network'
-        """
-        if not korean_text or not korean_text.strip():
-            return '', 'error_empty'
-        
-        # Check cache first
-        if self.cache_enabled:
-            cached = self.db.get_cached_translation(korean_text)
-            if cached:
-                return cached, 'cached'
-        
-        # Check API configuration
+        """Translate Korean to Japanese using Naver Papago"""
         if not self.is_configured():
             return None, 'error_config'
         
-        # Make API request
-        try:
-            translation = self._call_papago_api(korean_text)
-            
-            # Cache result
-            if self.cache_enabled and translation:
-                self.db.cache_translation(korean_text, translation)
-            
-            return translation, 'success'
-        
-        except requests.exceptions.Timeout:
-            return None, 'error_timeout'
-        except requests.exceptions.ConnectionError:
-            return None, 'error_network'
-        except Exception as e:
-            print(f"Translation error: {e}")
-            return None, 'error_api'
-    
-    def _call_papago_api(self, korean_text: str) -> Optional[str]:
-        """
-        Call Naver Papago API
-        
-        Args:
-            korean_text: Text to translate
-        
-        Returns:
-            Translated Japanese text or None if failed
-        """
         headers = {
             'X-Naver-Client-Id': self.client_id,
             'X-Naver-Client-Secret': self.client_secret,
@@ -101,30 +134,21 @@ class NaverPapagoTranslator:
             if response.status_code == 200:
                 result = response.json()
                 if 'message' in result and 'result' in result['message']:
-                    return result['message']['result']['translatedText']
+                    return result['message']['result']['translatedText'], 'success'
             else:
                 raise Exception(f"API returned status code: {response.status_code}")
         
+        except requests.exceptions.Timeout:
+            return None, 'error_timeout'
+        except requests.exceptions.ConnectionError:
+            return None, 'error_network'
         except Exception as e:
             print(f"Papago API error: {e}")
             raise
-    
-    def get_status_message(self, status: str) -> str:
-        """Get human-readable status message"""
-        status_messages = {
-            'success': '翻訳完了',
-            'cached': 'キャッシュから取得',
-            'error_empty': '入力がありません',
-            'error_config': 'APIが設定されていません',
-            'error_timeout': 'API呼び出しがタイムアウトしました',
-            'error_network': 'ネットワークエラー',
-            'error_api': 'API エラー'
-        }
-        return status_messages.get(status, 'エラー: ' + status)
 
 
 class MockTranslator:
-    """Mock translator for testing without API (fallback)"""
+    """Mock translator for testing without API"""
     
     def __init__(self):
         """Initialize mock translator"""
@@ -148,25 +172,110 @@ class MockTranslator:
         
         # Fallback: Just return "翻訳: [text]"
         return f"翻訳: {korean_text}", 'mock'
+
+
+class MultiTranslator:
+    """Multi-service translator with automatic fallback"""
+    
+    def __init__(self):
+        """Initialize with all available translators"""
+        self.translators = {
+            'deepl': DeepLTranslator(),
+            'google': GoogleTranslator(),
+            'naver': NaverPapagoTranslator(),
+            'mock': MockTranslator()
+        }
+        self.db = get_database() if config.ENABLE_TRANSLATION_CACHE else None
+        self.preferred_service = config.TRANSLATION_SERVICE
+    
+    def translate(self, korean_text: str) -> Tuple[Optional[str], str]:
+        """
+        Translate Korean text to Japanese using preferred service with fallback
+        
+        Args:
+            korean_text: Korean text to translate
+        
+        Returns:
+            Tuple of (translation, status_message)
+        """
+        if not korean_text or not korean_text.strip():
+            return '', 'error_empty'
+        
+        # Check cache first
+        if config.ENABLE_TRANSLATION_CACHE:
+            cached = self.db.get_cached_translation(korean_text)
+            if cached:
+                return cached, 'cached'
+        
+        # Try preferred service first
+        if self.preferred_service in self.translators:
+            translator = self.translators[self.preferred_service]
+            if translator.is_configured():
+                translation, status = translator.translate(korean_text)
+                if translation:
+                    # Cache successful translation
+                    if config.ENABLE_TRANSLATION_CACHE:
+                        self.db.cache_translation(korean_text, translation)
+                    return translation, status
+        
+        # Fallback to other configured services
+        fallback_order = ['deepl', 'google', 'naver', 'mock']
+        for service_name in fallback_order:
+            if service_name == self.preferred_service:
+                continue  # Already tried
+            
+            translator = self.translators[service_name]
+            if translator.is_configured():
+                translation, status = translator.translate(korean_text)
+                if translation:
+                    # Cache successful translation
+                    if config.ENABLE_TRANSLATION_CACHE:
+                        self.db.cache_translation(korean_text, translation)
+                    return translation, f'{service_name}_{status}'
+        
+        # All services failed
+        return None, 'error_all_services'
+    
+    def get_available_services(self) -> dict:
+        """Get status of all translation services"""
+        return {
+            service_name: translator.is_configured()
+            for service_name, translator in self.translators.items()
+        }
     
     def get_status_message(self, status: str) -> str:
-        return status
+        """Get human-readable status message"""
+        status_messages = {
+            'success': '翻訳完了',
+            'cached': 'キャッシュから取得',
+            'error_empty': '入力がありません',
+            'error_config': 'APIが設定されていません',
+            'error_timeout': 'API呼び出しがタイムアウトしました',
+            'error_network': 'ネットワークエラー',
+            'error_api': 'API エラー',
+            'error_auth': '認証エラー',
+            'error_quota': '使用制限超過',
+            'error_all_services': 'すべての翻訳サービスが利用できません',
+            'mock': 'モック翻訳を使用'
+        }
+        
+        # Handle service-specific messages
+        if '_' in status:
+            service, base_status = status.split('_', 1)
+            base_msg = status_messages.get(base_status, base_status)
+            return f'{service.upper()}: {base_msg}'
+        
+        return status_messages.get(status, f'エラー: {status}')
 
 
 # Global translator instance
 _translator_instance = None
 
-def get_translator() -> NaverPapagoTranslator:
+def get_translator() -> MultiTranslator:
     """Get or create global translator instance"""
     global _translator_instance
     if _translator_instance is None:
-        translator = NaverPapagoTranslator()
-        # Fallback to mock if not configured
-        if not translator.is_configured():
-            print("Warning: Naver Papago API not configured. Using mock translator.")
-            _translator_instance = MockTranslator()
-        else:
-            _translator_instance = translator
+        _translator_instance = MultiTranslator()
     return _translator_instance
 
 def translate_korean_to_japanese(korean_text: str) -> Tuple[Optional[str], str]:
@@ -178,3 +287,8 @@ def get_translation_status_message(status: str) -> str:
     """Get status message"""
     translator = get_translator()
     return translator.get_status_message(status)
+
+def get_available_translation_services() -> dict:
+    """Get available translation services"""
+    translator = get_translator()
+    return translator.get_available_services()

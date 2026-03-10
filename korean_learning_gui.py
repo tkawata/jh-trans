@@ -355,41 +355,111 @@ class KoreanLearningGUI:
         """Show API settings window"""
         settings_window = tk.Toplevel(self.root)
         settings_window.title("API設定")
-        settings_window.geometry("500x200")
+        settings_window.geometry("700x500")
         
         frame = ttk.Frame(settings_window, padding=20)
         frame.pack(fill=tk.BOTH, expand=True)
         
-        # Client ID
-        ttk.Label(frame, text="Naver Client ID:").grid(row=0, column=0, sticky=tk.W, pady=5)
-        client_id_entry = ttk.Entry(frame, width=40)
-        client_id_entry.grid(row=0, column=1, sticky=tk.W, pady=5)
-        client_id_entry.insert(0, config.NAVER_CLIENT_ID)
+        # Info about .env file
+        info_frame = ttk.LabelFrame(frame, text=".envファイルについて", padding=10)
+        info_frame.grid(row=0, column=0, columnspan=2, sticky=tk.W+tk.E, pady=(0, 10))
         
-        # Client Secret
-        ttk.Label(frame, text="Naver Client Secret:").grid(row=1, column=0, sticky=tk.W, pady=5)
-        client_secret_entry = ttk.Entry(frame, width=40, show="*")
-        client_secret_entry.grid(row=1, column=1, sticky=tk.W, pady=5)
-        client_secret_entry.insert(0, config.NAVER_CLIENT_SECRET)
+        info_text = """推奨: .envファイルを使用してください。
+1. .env.example を .env にコピー
+2. APIキーを設定
+3. アプリケーションを再起動
+
+直接入力も可能ですが、.envファイルの方が安全です。"""
+        
+        info_label = ttk.Label(info_frame, text=info_text, justify=tk.LEFT)
+        info_label.pack(anchor=tk.W)
+        
+        # Service selection
+        ttk.Label(frame, text="翻訳サービス:").grid(row=1, column=0, sticky=tk.W, pady=5)
+        service_var = tk.StringVar(value=config.TRANSLATION_SERVICE)
+        service_combo = ttk.Combobox(
+            frame, textvariable=service_var, 
+            values=['deepl', 'google', 'naver', 'mock'],
+            state='readonly'
+        )
+        service_combo.grid(row=1, column=1, sticky=tk.W, pady=5)
+        
+        # DeepL API
+        ttk.Label(frame, text="DeepL API Key:").grid(row=2, column=0, sticky=tk.W, pady=5)
+        deepl_entry = ttk.Entry(frame, width=40)
+        deepl_entry.grid(row=2, column=1, sticky=tk.W, pady=5)
+        deepl_entry.insert(0, config.DEEPL_API_KEY)
+        
+        # Google API
+        ttk.Label(frame, text="Google API Key:").grid(row=3, column=0, sticky=tk.W, pady=5)
+        google_entry = ttk.Entry(frame, width=40)
+        google_entry.grid(row=3, column=1, sticky=tk.W, pady=5)
+        google_entry.insert(0, config.GOOGLE_API_KEY)
+        
+        # Naver API
+        ttk.Label(frame, text="Naver Client ID:").grid(row=4, column=0, sticky=tk.W, pady=5)
+        naver_id_entry = ttk.Entry(frame, width=40)
+        naver_id_entry.grid(row=4, column=1, sticky=tk.W, pady=5)
+        naver_id_entry.insert(0, config.NAVER_CLIENT_ID)
+        
+        ttk.Label(frame, text="Naver Client Secret:").grid(row=5, column=0, sticky=tk.W, pady=5)
+        naver_secret_entry = ttk.Entry(frame, width=40, show="*")
+        naver_secret_entry.grid(row=5, column=1, sticky=tk.W, pady=5)
+        naver_secret_entry.insert(0, config.NAVER_CLIENT_SECRET)
         
         # Help text
-        help_text = ttk.Label(
-            frame,
-            text="https://developers.naver.com/ から取得できます",
-            font=("Arial", 9),
-            foreground="gray"
-        )
-        help_text.grid(row=2, column=0, columnspan=2, sticky=tk.W, pady=10)
+        help_frame = ttk.LabelFrame(frame, text="API取得方法", padding=10)
+        help_frame.grid(row=6, column=0, columnspan=2, sticky=tk.W+tk.E, pady=10)
+        
+        help_text = """• DeepL: https://www.deepl.com/pro-api (無料枠あり)
+• Google: https://cloud.google.com/translate (無料枠あり)
+• Naver: https://developers.naver.com/ (要申請)
+• Mock: API不要、基本機能のみ"""
+        
+        help_label = ttk.Label(help_frame, text=help_text, justify=tk.LEFT)
+        help_label.pack(anchor=tk.W)
+        
+        # Status display
+        status_frame = ttk.LabelFrame(frame, text="サービス状態", padding=10)
+        status_frame.grid(row=7, column=0, columnspan=2, sticky=tk.W+tk.E, pady=5)
+        
+        status_text = tk.Text(status_frame, height=4, width=50, state=tk.DISABLED)
+        status_text.pack(fill=tk.X)
+        
+        def update_status():
+            """Update service status display"""
+            from translator import get_available_translation_services
+            services = get_available_translation_services()
+            
+            status_text.config(state=tk.NORMAL)
+            status_text.delete("1.0", tk.END)
+            
+            for service, configured in services.items():
+                status = "✓ 設定済み" if configured else "✗ 未設定"
+                status_text.insert(tk.END, f"{service.upper()}: {status}\n")
+            
+            status_text.config(state=tk.DISABLED)
+        
+        update_status()
         
         def save_settings():
+            """Save API settings"""
             # Update config values
-            config.NAVER_CLIENT_ID = client_id_entry.get()
-            config.NAVER_CLIENT_SECRET = client_secret_entry.get()
-            messagebox.showinfo("成功", "設定を保存しました。")
-            settings_window.destroy()
+            config.TRANSLATION_SERVICE = service_var.get()
+            config.DEEPL_API_KEY = deepl_entry.get()
+            config.GOOGLE_API_KEY = google_entry.get()
+            config.NAVER_CLIENT_ID = naver_id_entry.get()
+            config.NAVER_CLIENT_SECRET = naver_secret_entry.get()
+            
+            # Update global translator instance
+            import translator
+            translator._translator_instance = None
+            
+            update_status()
+            messagebox.showinfo("成功", "設定を保存しました。\n\n注意: .envファイルを使用することを推奨します。")
         
         save_btn = ttk.Button(frame, text="保存", command=save_settings)
-        save_btn.grid(row=3, column=1, sticky=tk.E, pady=10)
+        save_btn.grid(row=8, column=1, sticky=tk.E, pady=10)
     
     def _show_dictionary(self):
         """Show dictionary window"""

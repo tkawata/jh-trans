@@ -47,9 +47,10 @@
 
 ### セットアップ手順
 
-1. **リポジトリをクローンまたはダウンロード**
+1. **リポジトリをクローン**
 ```bash
-cd /path/to/jh-trans
+git clone <repository-url>
+cd jh-trans
 ```
 
 2. **依存ライブラリをインストール**
@@ -59,10 +60,21 @@ pip install -r requirements.txt
 
 インストールされるライブラリ：
 - `konlpy` - 韓国語自然言語処理ライブラリ（Komoran統合）
+- `deepl` - DeepL APIクライアント
+- `google-cloud-translate` - Google Translate APIクライアント
 - `requests` - HTTP通信ライブラリ（Naver API用）
-- `python-dotenv` - 環境変数管理（オプション）
+- `python-dotenv` - 環境変数管理
 
-3. **アプリケーション起動**
+3. **環境変数設定**
+```bash
+# .env.example をコピーして .env を作成
+cp .env.example .env
+
+# .envファイルを編集してAPIキーを設定
+nano .env  # または好みのエディタ
+```
+
+4. **アプリケーション起動**
 ```bash
 python3 korean_learning_gui.py
 ```
@@ -101,31 +113,90 @@ python3 korean_learning_gui.py
 #### ヘルプメニュー
 - **について**: アプリケーション情報を表示
 
-## 🌐 Naver Papago API設定（推奨）
+## 🌐 翻訳API設定（複数選択可能）
 
-より高精度な翻訳を使用するため、Naver Papago APIの認証情報を設定できます。
+このアプリケーションは、以下の翻訳APIをサポートしています：
 
-### 取得手順
+### 1. **DeepL API** ⭐ **推奨**
+- **品質**: 最高品質（BLEUスコア ~40）
+- **料金**: 無料枠500,000文字/月、以降¥630/月 + ¥2,500/100万文字
+- **取得方法**: https://www.deepl.com/pro-api
+- **特徴**: 韓国語-日本語の文脈理解が優れている
 
-1. [Naver Developers](https://developers.naver.com/) にアクセス
-2. ログイン（または会員登録）
-3. アプリケーション登録
-4. 「Papago NMT API」の利用 신청
-5. 発行されたClient IDとClient Secretをコピー
+### 2. **Google Translate API**
+- **品質**: 高品質（BLEUスコア ~35-40）
+- **料金**: 無料枠500,000文字/月、以降$20/100万文字
+- **取得方法**: https://cloud.google.com/translate
+- **特徴**: Google Cloud Platform統合、安定性が高い
 
-### 設定方法
+### 3. **Naver Papago API**
+- **品質**: 高品質（BLEUスコア ~35）
+- **料金**: 要問い合わせ（制限あり）
+- **取得方法**: https://developers.naver.com/
+- **特徴**: 韓国企業提供、韓国語に特化
 
-#### 方法1: GUI設定画面（推奨）
-1. アプリケーション起動
-2. メニュー → 設定 → API設定
-3. Client IDとClient Secretを入力して「保存」
+### 4. **Mock Translation**（デフォルト）
+- **品質**: 基本単語のみ対応
+- **料金**: 無料
+- **特徴**: API不要、基本機能テスト用
 
-#### 方法2: config.py 直接編集
-```python
-# config.py の以下の部分を編集
-NAVER_CLIENT_ID = "your_client_id_here"
-NAVER_CLIENT_SECRET = "your_client_secret_here"
+## 💡 API設定方法
+
+### 方法1: .envファイルを使用（推奨・安全）
+```bash
+# .env.example をコピー
+cp .env.example .env
+
+# .envファイルを編集
+# TRANSLATION_SERVICE=deepl
+# DEEPL_API_KEY=your_actual_api_key_here
 ```
+
+**.envファイルの内容例**:
+```env
+# 翻訳サービス設定
+TRANSLATION_SERVICE=deepl
+
+# DeepL API
+DEEPL_API_KEY=your_deepl_api_key_here
+
+# Google API
+GOOGLE_API_KEY=your_google_api_key_here
+
+# Naver API
+NAVER_CLIENT_ID=your_naver_client_id_here
+NAVER_CLIENT_SECRET=your_naver_client_secret_here
+```
+
+### 方法2: GUIから設定
+1. アプリケーション起動: `python3 korean_learning_gui.py`
+2. メニュー → 設定 → API設定
+3. 希望の翻訳サービスを選択
+4. 各APIの認証情報を入力
+5. 「保存」ボタンをクリック
+
+### 方法3: 環境変数を使用
+```bash
+export DEEPL_API_KEY="your_api_key"
+export TRANSLATION_SERVICE="deepl"
+python3 korean_learning_gui.py
+```
+
+## 🔒 セキュリティ注意事項
+
+- **.envファイルはGit管理から除外されています**
+- APIキーを直接コードに書かないでください
+- .envファイルは他人と共有しないでください
+- GitHubにpushする際はAPIキーが含まれていないことを確認してください
+
+## 🔄 自動フォールバックシステム
+
+APIが設定されていない場合、またはAPI呼び出しに失敗した場合、以下の順序で自動的にフォールバックします：
+
+1. **優先サービス**（TRANSLATION_SERVICEで指定）
+2. **DeepL** → **Google** → **Naver** → **Mock**
+
+これにより、常に何らかの翻訳結果が得られます。
 
 ## 📁 ファイル構成
 
@@ -136,8 +207,11 @@ jh-trans/
 ├── database.py                 # SQLiteデータベース管理
 ├── morphology.py               # KoNLPy形態素解析モジュール
 ├── dictionary.py               # ハイブリッド辞書システム
-├── translator.py               # Naver Papago API連携
+├── translator.py               # 複数API翻訳統合
 ├── requirements.txt            # 依存ライブラリリスト
+├── .env.example                # 環境変数設定例（テンプレート）
+├── .env                        # 環境変数設定（ユーザー作成・Git除外）
+├── .gitignore                  # Git除外ファイル設定
 ├── README.md                   # このファイル
 ├── korean_learning.db          # SQLiteデータベース（自動生成）
 └── __pycache__/               # Pythonキャッシュ（自動生成）
